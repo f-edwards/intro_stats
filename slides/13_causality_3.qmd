@@ -1,5 +1,5 @@
 ---
-title: "Causality, observational studies"
+title: "Causality, observational studies, part 1"
 author: "Frank Edwards"
 format: 
   beamer:
@@ -342,7 +342,9 @@ We'd like to create an artificial counterfactual group for our treatment group b
 # treatment group 
 trt <- afterschool2 |> filter(program==1)
 # only no trauma enrolled in program, create no trauma control by sampling with replacement
-ctrl <- afterschool2 |> filter(trauma==0, program==0) |> sample_n(nrow(trt), replace = T)
+ctrl <- afterschool2 |> 
+  filter(trauma==0, program==0) |>
+  sample_n(nrow(trt), replace = T)
 # SATE = E(d|p=1) - E(d|p=0)
 mean(trt$depression) - mean(ctrl$depression)
 ```
@@ -424,14 +426,8 @@ m_original2 <- lm(depression~program+trauma,
 
 ## Compare results
 
-```{r size = "tiny"}
+```{r size = "tiny", echo = F}
 m_propscore
-```
-
-```{r size = "tiny"}
 m_original1
-```
-
-```{r size = "tiny"}
 m_original2
 ```
