@@ -1,5 +1,5 @@
 ---
-title: "Causality, observational studies, part 2"
+title: "Causality, observational studies, difference in differences"
 author: "Frank Edwards"
 format: 
   beamer:
@@ -32,8 +32,6 @@ knitr::knit_hooks$set(chunk = function(x, options) {
 })
 knitr::opts_chunk$set(warning=FALSE, message=FALSE, tidy = F, size = "small")
 ```
-
-# Causal inference in observational data
 
 ## Estimating the impact of a minimum wage increase
 
