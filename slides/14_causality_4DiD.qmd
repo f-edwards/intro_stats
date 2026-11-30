@@ -50,7 +50,7 @@ Does changing the minimum wage affect how fast-food restaurants balance full-tim
 
 ## Drawing our theory
 
-```{r size = "tiny", fig.height = 4}
+```{r size = "tiny", fig.height = 3}
 dag1 <- dagify(ft ~ w)
 ggdag(dag1) + theme_dag()
 ```
@@ -76,8 +76,8 @@ minwage |>
 ```{r}
 minwage |> 
   group_by(location) |> 
-  summarise(prop_below_before = mean(wageBefore>=5.05),
-            prop_below_after = mean(wageAfter>=5.05))
+  summarise(prop_below_before = mean(wageBefore<5.05),
+            prop_below_after = mean(wageAfter<5.05))
 ```
 
 ## Look at our outcome variable
@@ -130,11 +130,14 @@ treatment - control
 
 ## Revising our DAG
 
-```{r}
+```{r fig.height = 4}
 dag2 <- dagify(ft ~ w, 
                w ~ u,
-               ft ~ u)
+               ft ~ u, 
+               outcome = "ft",
+               exposure = "w")
 ggdag(dag2) + theme_dag()
+ggdag_adjustment_set(dag2)
 ```
 
 ## Dealing with confounding
@@ -203,7 +206,8 @@ m1 <- lm(prop_ft_post ~ factor(state) +  factor(chain),
 # pivot the data to long format
 minwage_long <- minwage |> 
   mutate(restaurant = 1:n()) |> 
-  select(restaurant, location, state, chain, prop_ft_pre, prop_ft_post) |> 
+  select(restaurant, location, state, 
+         chain, prop_ft_pre, prop_ft_post) |> 
   pivot_longer(cols = c(prop_ft_pre:prop_ft_post),
                names_to = "time",
                names_prefix = "prop_ft_",
@@ -215,7 +219,7 @@ head(minwage_long)
 
 ## Average proportion FT by state and time
 
-```{r}
+```{r fig.height = 4}
 minwage_long |> 
   group_by(state, time) |> 
   summarize(ft = mean(ft)) |> 
@@ -287,7 +291,7 @@ Assuming that the counterfactual outcome for the treatment group has a parallel 
 
 ## Compute the DiD estimator
 
-```{r size = "tiny", echo = F}
+```{r size = "tiny", echo = T}
 minwage |> 
   mutate(location = 
            ifelse(location=="PA", "PA", "NJ")) |> 
