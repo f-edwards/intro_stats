@@ -1,0 +1,346 @@
+---
+title: "Causality, observational studies, part 2"
+author: "Frank Edwards"
+format: 
+  beamer:
+    theme: metropolis
+execute: 
+  echo: true
+knitr: 
+  opts_chunk:
+    warning: false
+    size: "tiny"
+    fig.align: "center"
+---
+
+```{r setup, include=FALSE}
+rm(list=ls())
+library(tidyverse)
+library(qss)
+library(gridExtra)
+library(ggdag)
+library(patchwork)
+library(ggdag)
+set.seed(1)
+
+options(xtable.comment = FALSE)
+theme_set(theme_bw())
+def.chunk.hook  <- knitr::knit_hooks$get("chunk")
+knitr::knit_hooks$set(chunk = function(x, options) {
+  x <- def.chunk.hook(x, options)
+  ifelse(options$size != "normalsize", paste0("\\", options$size,"\n\n", x, "\n\n \\normalsize"), x)
+})
+knitr::opts_chunk$set(warning=FALSE, message=FALSE, tidy = F, size = "small")
+```
+
+# Causal inference in observational data
+
+## Estimating the impact of a minimum wage increase
+
+In 1992, New Jersey raised it's minimum wage from \$4.25 to \$5.05. Pennsylvania did not.
+
+```{r size = "tiny"}
+minwage <- read_csv("https://raw.githubusercontent.com/kosukeimai/qss/master/CAUSALITY/minwage.csv")
+minwage <- minwage |> 
+  mutate(state = ifelse(location=="PA", "PA", "NJ"))
+head(minwage)
+```
+
+\pause
+
+Does changing the minimum wage affect how fast-food restaurants balance full-time and part-time employees? Did the proportion of full-time employees decrease after an increased minimum wage was implemented in New Jersey?
+
+## Drawing our theory
+
+```{r size = "tiny", fig.height = 4}
+dag1 <- dagify(ft ~ w)
+ggdag(dag1) + theme_dag()
+```
+
+## Describing the data, categoricals
+
+```{r size = "tiny"}
+table(minwage$chain)
+table(minwage$location)
+```
+
+## Did NJ minimum wage increase the wages paid to employees?
+
+```{r size = "tiny"}
+minwage |> 
+  group_by(location) |> 
+  summarise(wageBefore_mn = mean(wageBefore),
+            wageAfter_mn = mean(wageAfter))
+```
+
+## Another way to look at change in wages
+
+```{r}
+minwage |> 
+  group_by(location) |> 
+  summarise(prop_below_before = mean(wageBefore>=5.05),
+            prop_below_after = mean(wageAfter>=5.05))
+```
+
+## Look at our outcome variable
+
+```{r}
+###Compute proportion full time before
+###And after
+minwage<- minwage |> 
+  mutate(prop_ft_pre = 
+           fullBefore / 
+           (fullBefore + partBefore),
+         prop_ft_post = 
+           fullAfter / 
+           (fullAfter + partAfter))
+```
+
+## Look at our outcome variable
+
+```{r size = "tiny"}
+minwage |> 
+  group_by(location) |> 
+  summarise(prop_ft_pre = mean(prop_ft_pre),
+            prop_ft_post = mean(prop_ft_post))
+```
+
+## Assumption: PA is a no-treatment counterfactual
+
+PA did not change it's minimum wage. Let's assume that what happened in PA could be the *counterfactual* for New Jersey. 
+
+$$ATE = E(ft|w=1) - E(ft|w=0)$$
+
+```{r size = "tiny"}
+control <- minwage |> 
+  filter(location == "PA") |> 
+  summarise(prop_ft_post = mean(prop_ft_post))
+
+treatment <- minwage |> 
+  filter(location != "PA") |> 
+  summarise(prop_ft_post = mean(prop_ft_post))
+
+treatment - control
+```
+
+# Is this a valid estimate of the causal effect?
+
+## Confounding jeopardizes causal inference
+
+- Confounding bias: a third variable is associated with both the treatment and the outcome \pause
+- Selection bias: a unit may choose to participate in a treatment for reasons that are correlated with the outcome \pause
+
+## Revising our DAG
+
+```{r}
+dag2 <- dagify(ft ~ w, 
+               w ~ u,
+               ft ~ u)
+ggdag(dag2) + theme_dag()
+```
+
+## Dealing with confounding
+
+- Randomize treatment! \pause
+- Matching (propensity scores and similar) \pause
+- When we can't... \pause
+- Statistical control: within-subgroup analysis based on confounder values 
+
+## Are NJ and PA the same (at least when it comes to fast food jobs?)?  
+
+```{r}
+minwage |> 
+  group_by(location) |> 
+  summarise(prop_wendys = mean(chain=="wendys"),
+            prop_bk = mean(chain=="burgerking"),
+            prop_kfc = mean(chain=="kfc"),
+            prop_roys = mean(chain=="roys"))
+```
+
+## Maybe restaurant chain matters?
+
+```{r size = "tiny", fig.height = 4}
+minwage |> 
+  group_by(chain, state) |> 
+  summarize(prop_ft_post = mean(prop_ft_post)) |> 
+  ggplot(aes(x = prop_ft_post, y = chain, color = state)) + 
+  geom_point()
+```
+
+## Revising our DAG
+
+```{r size = "tiny", fig.height = 4}
+dag2 <- dagify(ft ~ w + c, 
+               w~ r, 
+               c ~ r,
+               outcome = "ft", exposure = "w")
+ggdag(dag2) + theme_dag()
+```
+
+## Revising our DAG
+
+```{r size = "tiny", fig.height = 4}
+ggdag_adjustment_set(dag2) + theme_dag()
+```
+
+## Estimating a model
+
+We need to adjust for `c` OR `r` to estimate $w \rightarrow ft$. Recall that $w$ here is the minimum wage treatment.
+
+```{r}
+m1 <- lm(prop_ft_post ~ factor(state) +  factor(chain),
+         data = minwage)
+```
+
+## Cross-sections and time series
+
+- Longitudinal data: repeated measurements of the same unit on the same variables over time \pause
+- Cross-sectional data: one measurement of many units \pause
+- Panel data (or time series cross-sectional data): repeated measurements of many units on the same variables over time \pause
+- Key advantages to panel data: variables may differ across units and within-units over time (trends). 
+
+## Before and after design (longitudinal)
+
+```{r size = "tiny"}
+# pivot the data to long format
+minwage_long <- minwage |> 
+  mutate(restaurant = 1:n()) |> 
+  select(restaurant, location, state, chain, prop_ft_pre, prop_ft_post) |> 
+  pivot_longer(cols = c(prop_ft_pre:prop_ft_post),
+               names_to = "time",
+               names_prefix = "prop_ft_",
+               values_to = "ft") |> 
+  mutate(time = ifelse(time=="pre", 0, 1))
+
+head(minwage_long)
+```
+
+## Average proportion FT by state and time
+
+```{r}
+minwage_long |> 
+  group_by(state, time) |> 
+  summarize(ft = mean(ft)) |> 
+  ggplot(aes(x = time, y = ft, color = state)) + 
+  geom_point() + 
+  geom_line()
+```
+
+## Our first ATE estimate
+
+```{r echo = F}
+minwage_long |> 
+  group_by(state, time) |> 
+  summarize(ft = mean(ft)) |> 
+  ggplot(aes(x = time, y = ft, color = state)) + 
+  geom_point() + 
+  geom_line() + 
+  geom_segment(aes(x = 1, y = ft[2], yend = ft[4]), 
+               color = 'black', lty = 2)
+```
+
+
+## Difference in Differences
+
+- What if we treated PA as the counterfactual, and used information about it's trend in employment to estimate the effect of NJ's minimum wage increase? \pause
+- New assumption, *parallel trends*: The trend in the outcome over time would have been identical across all units if the treatment had never been imposed 
+
+## Difference in Differences (visual)
+
+```{r echo = FALSE}
+minwage_long |> 
+  group_by(state, time) |> 
+  summarize(ft = mean(ft)) |> 
+  ggplot(aes(x = time, y = ft, color = state)) + 
+  geom_point() + 
+  geom_line() + 
+  geom_segment(aes(x = 0, xend = 1,
+                   y = ft[1], yend = (ft[1])+(ft[4]-ft[3])),
+               lty = 2, color = 2)
+```
+
+## Difference in Differences, new ATE estimate
+
+DiD: What would have been New Jersey's rate of full time employment if it had experienced the trend we observed in Pennsylvania?
+
+```{r echo = FALSE, fig.height = 4}
+minwage_long |> 
+  group_by(state, time) |> 
+  summarize(ft = mean(ft)) |> 
+  ggplot(aes(x = time, y = ft, color = state)) + 
+  geom_point() + 
+  geom_line() + 
+  geom_segment(aes(x = 0, xend = 1,
+                   y = ft[1], yend = (ft[1])+(ft[4]-ft[3])),
+               lty = 2, color = 2) + 
+  geom_segment(aes(x = 1, xend = 1,
+                   y= ft[2],
+                   yend = (ft[1])+(ft[4]-ft[3])),
+               lty = 2, color = 1)
+```
+
+## Estimating the causal effect: Difference in Differences
+
+Where $y_{ij}$ is the outcome for treatment group $i=1$ and post-treatment time $j=1$
+
+$$\textrm{DiD} = (\bar{y}_{1,1} - \bar{y}_{1,0}) - (\bar{y}_{2,1} -\bar{y}_{2,0})$$
+
+Assuming that the counterfactual outcome for the treatment group has a parallel time trend to that observed for the control group.
+
+## Compute the DiD estimator
+
+```{r size = "tiny", echo = F}
+minwage |> 
+  mutate(location = 
+           ifelse(location=="PA", "PA", "NJ")) |> 
+  group_by(location) |> 
+  summarise(prop_ft_pre = mean(prop_ft_pre),
+            prop_ft_post = mean(prop_ft_post))
+```
+\pause
+
+$$\textrm{DiD} = (\bar{y}_{1,1} - \bar{y}_{1,0}) - (\bar{y}_{2,1} -\bar{y}_{2,0})$$ \pause
+
+```{r}
+### the DiD Estimator
+(0.320 - 0.297) - (0.272 - 0.310)
+```
+
+## Regression for DiD
+
+We can show that this regression model also gives us the Difference in Differences estimator. PA will be the reference categor. 
+
+$$E(ft_i) = \beta_0 + \beta_1 t_i + \beta_2 s_i + \beta_3 t_i \times s_i$$
+
+\pause
+
+- $\beta_0 = E(ft|s= PA, t=0)$
+- $\beta_1 = E(ft|s=PA, t=1) - \beta_0$
+- $\beta_2 = E(ft|s=NJ, t=0) - \beta_0$
+- $\beta_3 = E(ft|s=NJ, t=1) - \beta_2 - \beta_1 - \beta_0$
+
+## Regression and DiD
+
+$$\textrm{DiD} = (\bar{y}_{s=NJ,t=1} - \bar{y}_{s=NJ,t=0}) - (\bar{y}_{s=PA,t=1} -\bar{y}_{s=PA,t=0})$$
+$$\beta_3 = (E(ft|s=NJ, t=1)-E(ft|s=NJ, t=0))- (E(ft|s=PA, t=1)-E(ft|s= PA, t=0))$$
+
+it's a lot of notation, but these are the same thing!
+
+## Estimation
+
+```{r size = "tiny"}
+# Force PA to be reference by using factor levels
+minwage_long <- minwage_long |> 
+  mutate(state = factor(state, levels = c("PA", "NJ")))
+# fit the model
+m_did <- lm(ft ~ factor(time) + factor(state) + factor(time) * factor(state),
+            data = minwage_long)
+```
+
+## What did we find? 
+
+```{r size = "tiny"}
+summary(m_did)
+```
+
+
